@@ -1,0 +1,52 @@
+menu "Digital Photo Frame V3"
+
+config DPF_WIFI_SSID
+    string "Wi-Fi SSID"
+    default ""
+    help
+        Wi-Fi network name used for IP-based city detection and current weather.
+
+config DPF_WIFI_PASSWORD
+    string "Wi-Fi password"
+    default ""
+    help
+        Wi-Fi password. It is stored in the local sdkconfig file; do not commit sdkconfig.
+
+config DPF_SLIDE_INTERVAL_SEC
+    int "Slideshow interval (seconds)"
+    range 5 600
+    default 15
+
+config DPF_IR_PLAY_PAUSE
+    hex "NEC command: play/pause slideshow and music"
+    default 0x44
+
+config DPF_IR_NEXT
+    hex "NEC command: next photo"
+    default 0x40
+
+config DPF_IR_PREVIOUS
+    hex "NEC command: previous photo"
+    default 0x43
+
+config DPF_IR_VOLUME_UP
+    hex "NEC command: volume up"
+    default 0x15
+
+config DPF_IR_VOLUME_DOWN
+    hex "NEC command: volume down"
+    default 0x07
+
+config DPF_IR_MUTE
+    hex "NEC command: mute"
+    default 0x09
+
+config DPF_IR_DISPLAY
+    hex "NEC command: display sleep/wake"
+    default 0x16
+
+config DPF_IR_THEME_NEXT
+    hex "NEC command: next soundtrack theme"
+    default 0x19
+
+endmenu

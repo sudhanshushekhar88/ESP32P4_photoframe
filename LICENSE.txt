@@ -1,0 +1,10 @@
+Copyright (c) 2026 Sudhanshu Shekhar. All rights reserved.
+
+The Digital Photo Frame V3 application source files and original ambient audio
+assets in this project are attributed to Sudhanshu Shekhar. No permission is
+granted to redistribute or commercially exploit those original project files
+without the owner's permission.
+
+Third-party dependencies are separate works and remain subject to their own
+licences and terms. In particular, the Waveshare BSP, LVGL, Espressif
+components and ESP Audio Player are not relicensed by this notice.
