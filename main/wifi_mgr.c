@@ -18,6 +18,7 @@
 #include "ui.h"
 #include "storage_mgr.h"
 #include "control.h"
+#include "photo_mgr.h"
 #include "music_mgr.h"
 #include "dpf_config.h"
 #include "freertos/FreeRTOS.h"
@@ -25,11 +26,16 @@
 
 #include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+extern const uint8_t _binary_phone_portal_html_start[];
+extern const uint8_t _binary_phone_portal_html_end[];
 
 static const char *TAG = "wifi_new";
 static const char *PORTAL_PASSWORD = "PhotoFrame_2026";
@@ -308,57 +314,11 @@ static esp_err_t list_music(httpd_req_t *req) { return list_files(req, true); }
 
 static esp_err_t portal_page(httpd_req_t *req)
 {
-    static const char html[] =
-        "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
-        "<title>PhotoFrame</title><style>body{font:18px sans-serif;max-width:40rem;"
-        "margin:2rem auto;padding:0 1rem}section{padding:1rem;border:1px solid #aaa;"
-        "border-radius:1rem;margin:1rem 0}button,input{font:inherit;padding:.7rem;width:100%}"
-        "</style><h1>PhotoFrame</h1><section><h2>Configure Wi-Fi</h2>"
-        "<p>Connect the frame to your home Wi-Fi. The PhotoFrame hotspot stays available for uploads.</p>"
-        "<form method=post action=/wifi><label>Network name (SSID)"
-        "<input name=ssid maxlength=32 required autocomplete=off></label>"
-        "<label>Password<input name=password type=password maxlength=64></label>"
-        "<button type=submit>Connect Wi-Fi</button></form>"
-        "<p>Leave password empty for an open network.</p><p id=wifi-status>Checking connection...</p></section>"
-        "<section><h2>Add photos</h2>"
-        "<p>Choose JPG, JPEG, or PNG images.</p><input id=f type=file accept='.jpg,.jpeg,.png' multiple>"
-        "<button onclick=send('/upload','f','s','X-Photo-Name')>Upload photos</button><p id=s></p>"
-        "</section><section><h2>Add music</h2><p>Choose PCM 16-bit WAV files.</p>"
-        "<input id=m type=file accept='.wav' multiple><button onclick=send('/music-upload','m','t','X-Music-Name')>"
-        "Upload music</button><p id=t></p></section><section><h2>TF card files</h2>"
-        "<button onclick=refreshAll()>Refresh lists</button><h3>Photos</h3><div id=photos-list></div>"
-        "<h3>Music</h3><div id=music-list></div></section><script>"
-        "async function photoData(f){let u=URL.createObjectURL(f),i=new Image();i.src=u;"
-        "try{await i.decode()}finally{URL.revokeObjectURL(u)}let z=Math.min(1,1280/i.naturalWidth,800/i.naturalHeight),"
-        "c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.naturalWidth*z));"
-        "c.height=Math.max(1,Math.round(i.naturalHeight*z));c.getContext('2d').drawImage(i,0,0,c.width,c.height);"
-        "let b=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.9));if(!b)throw Error('Photo conversion failed');"
-        "let n=f.name.replace(/\\.[^.]+$/i,'.jpg');return [n,new File([b],n,{type:'image/jpeg'})]}"
-        "async function send(path,input,status,header){"
-        "let files=document.getElementById(input).files,out=document.getElementById(status);"
-        "if(!files.length){out.textContent='Choose files first.';return}for(let f of files){"
-        "let name=f.name,data=f;if(path==='/upload'){try{[name,data]=await photoData(f)}catch(e){out.textContent=e.message;return}}"
-        "out.textContent='Uploading '+name;let r=await fetch(path,{method:'POST',"
-        "headers:{[header]:encodeURIComponent(name)},body:data});if(!r.ok){out.textContent=await r.text();return}}"
-        "out.textContent='Upload complete.';refreshAll()}"
-        "async function refresh(kind){let box=document.getElementById(kind+'-list');"
-        "box.textContent='Loading...';let r=await fetch('/files/'+kind);if(!r.ok){box.textContent=await r.text();return}"
-        "let files=await r.json();box.replaceChildren();if(!files.length){box.textContent='No files found.';return}"
-        "for(let f of files){let row=document.createElement('div');row.style='display:flex;gap:.6rem;align-items:center;margin:.5rem 0';"
-        "let label=document.createElement('span');label.style='flex:1;overflow-wrap:anywhere';"
-        "label.textContent=f.name+' ('+(f.size/1024).toFixed(1)+' KB)';let b=document.createElement('button');"
-        "b.textContent='Delete';b.style='width:auto';b.onclick=async()=>{if(!confirm('Delete '+f.name+' from TF card?'))return;"
-        "let q=new URLSearchParams({kind:kind,name:f.name});let d=await fetch('/delete',{method:'POST',"
-        "headers:{'Content-Type':'application/x-www-form-urlencoded'},body:q});if(!d.ok)alert(await d.text());"
-        "refresh(kind)};row.append(label,b);box.append(row)}}"
-        "function refreshAll(){refresh('photos');refresh('music')}refreshAll();"
-        "async function wifiStatus(){let r=await fetch('/wifi-status');if(r.ok)"
-        "document.getElementById('wifi-status').textContent=await r.text();setTimeout(wifiStatus,3000)}"
-        "wifiStatus();</script>";
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     ESP_LOGI(TAG, "Portal GET %s", req->uri);
-    return httpd_resp_send(req, html, HTTPD_RESP_USE_STRLEN);
+    size_t html_size = (size_t)(_binary_phone_portal_html_end - _binary_phone_portal_html_start);
+    return httpd_resp_send(req, (const char *)_binary_phone_portal_html_start, html_size);
 }
 
 static esp_err_t save_upload(httpd_req_t *req, bool music)
@@ -385,10 +345,34 @@ static esp_err_t save_upload(httpd_req_t *req, bool music)
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid filename");
         return ESP_FAIL;
     }
+    char variant[16] = "display";
+    bool legacy_photo_upload = false;
+    if (!music) {
+        size_t variant_len = httpd_req_get_hdr_value_len(req, "X-Photo-Variant");
+        if (variant_len >= sizeof(variant) ||
+            (variant_len && httpd_req_get_hdr_value_str(req, "X-Photo-Variant",
+                                                        variant, sizeof(variant)) != ESP_OK)) {
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid photo variant");
+            return ESP_FAIL;
+        }
+        legacy_photo_upload = variant_len == 0;
+    }
     const char *ext = strrchr(filename, '.');
-    if (!ext || (music ? strcasecmp(ext, ".wav") :
-        (strcasecmp(ext, ".jpg") && strcasecmp(ext, ".jpeg") && strcasecmp(ext, ".png")))) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unsupported file type");
+    bool extension_ok = false;
+    if (ext && music) {
+        extension_ok = !strcasecmp(ext, ".wav");
+    } else if (ext && !strcmp(variant, "original")) {
+        extension_ok = !strcasecmp(ext, ".jpg") || !strcasecmp(ext, ".jpeg") ||
+                       !strcasecmp(ext, ".png") || !strcasecmp(ext, ".heic") ||
+                       !strcasecmp(ext, ".heif");
+    } else if (ext && !strcmp(variant, "display")) {
+        extension_ok = !strcasecmp(ext, ".jpg") || !strcasecmp(ext, ".jpeg") ||
+                       !strcasecmp(ext, ".png");
+    } else if (ext && !strcmp(variant, "metadata")) {
+        extension_ok = !strcasecmp(ext, ".json");
+    }
+    if (!extension_ok) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unsupported file type or photo variant");
         return ESP_FAIL;
     }
     char root[DPF_MAX_PATH];
@@ -398,16 +382,35 @@ static esp_err_t save_upload(httpd_req_t *req, bool music)
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "TF card unavailable");
         return ESP_FAIL;
     }
-    char path[DPF_MAX_PATH];
-    if (snprintf(path, sizeof(path), "%s/%s", root, filename) >= (int)sizeof(path)) return ESP_FAIL;
+    if (!music && !strcmp(variant, "original")) {
+        char originals[DPF_MAX_PATH];
+        if (snprintf(originals, sizeof(originals), "%s/Originals", root) >= (int)sizeof(originals) ||
+            (mkdir(originals, 0775) != 0 && errno != EEXIST)) {
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Cannot create Originals folder");
+            return ESP_FAIL;
+        }
+        struct stat info;
+        if (stat(originals, &info) != 0 || !S_ISDIR(info.st_mode)) {
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Originals folder is unavailable");
+            return ESP_FAIL;
+        }
+        strlcpy(root, originals, sizeof(root));
+    }
+    char path[DPF_MAX_PATH], temp_path[DPF_MAX_PATH], backup_path[DPF_MAX_PATH];
+    if (snprintf(path, sizeof(path), "%s/%s", root, filename) >= (int)sizeof(path) ||
+        snprintf(temp_path, sizeof(temp_path), "%s/%s.part", root, filename) >= (int)sizeof(temp_path) ||
+        snprintf(backup_path, sizeof(backup_path), "%s/%s.bak", root, filename) >= (int)sizeof(backup_path)) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "File name too long");
+        return ESP_FAIL;
+    }
     if (xSemaphoreTake(s_file_lock, pdMS_TO_TICKS(5000)) != pdTRUE) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload busy");
         return ESP_FAIL;
     }
-    FILE *file = fopen(path, "wb");
+    FILE *file = fopen(temp_path, "wb");
     if (!file) {
         xSemaphoreGive(s_file_lock);
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Cannot create file");
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Cannot create temporary file");
         return ESP_FAIL;
     }
     uint8_t buffer[1024];
@@ -423,15 +426,36 @@ static esp_err_t save_upload(httpd_req_t *req, bool music)
         remaining -= (size_t)got;
     }
     if (fclose(file) != 0) ok = false;
-    if (!ok) unlink(path);
+    bool had_old = false;
+    if (ok) {
+        struct stat old_info;
+        if (stat(path, &old_info) == 0) {
+            if (!S_ISREG(old_info.st_mode)) {
+                ok = false;
+            } else {
+                (void)unlink(backup_path);
+                if (rename(path, backup_path) != 0) ok = false;
+                else had_old = true;
+            }
+        }
+    }
+    if (ok && rename(temp_path, path) != 0) ok = false;
+    if (ok) {
+        if (had_old) (void)unlink(backup_path);
+    } else {
+        (void)unlink(temp_path);
+        if (had_old) (void)rename(backup_path, path);
+    }
     xSemaphoreGive(s_file_lock);
     if (!ok) {
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload interrupted");
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                            "Upload interrupted or final rename failed");
         return ESP_FAIL;
     }
-    ESP_LOGI(TAG, "Saved %s (%u bytes)", path, (unsigned)req->content_len);
+    ESP_LOGI(TAG, "Saved %s (%u bytes, variant=%s)", path,
+             (unsigned)req->content_len, music ? "music" : variant);
     if (music) music_mgr_media_added();
-    else control_storage_changed();
+    else if (legacy_photo_upload || !strcmp(variant, "metadata")) control_storage_changed();
     return httpd_resp_sendstr(req, "Saved");
 }
 
@@ -570,6 +594,19 @@ static esp_err_t delete_file(httpd_req_t *req)
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "File not found");
         return ESP_FAIL;
     }
+    if (!music) {
+        char sidecar_name[104] = {0};
+        strlcpy(sidecar_name, name, sizeof(sidecar_name));
+        char *dot = strrchr(sidecar_name, '.');
+        if (dot) {
+            strcpy(dot, ".json");
+            char sidecar_path[DPF_MAX_PATH];
+            if (snprintf(sidecar_path, sizeof(sidecar_path), "%s/%s", root, sidecar_name) <
+                (int)sizeof(sidecar_path)) {
+                (void)unlink(sidecar_path);
+            }
+        }
+    }
     ESP_LOGI(TAG, "Deleted TF media file %s", path);
     if (music) music_mgr_media_added();
     else control_storage_changed();
@@ -663,6 +700,8 @@ static esp_err_t start_portal(void)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.max_uri_handlers = 11;
     config.stack_size = 6144;
+    config.recv_wait_timeout = 120;
+    config.send_wait_timeout = 30;
     esp_err_t err = httpd_start(&s_http, &config);
     if (err != ESP_OK) return err;
     const httpd_uri_t routes[] = {

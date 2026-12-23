@@ -7,7 +7,7 @@ Minimal ESP-IDF firmware for Waveshare ESP32-P4-WIFI6-Touch-LCD-X 10.1-inch: ini
 - Slideshow interval from `CONFIG_DPF_PHOTO_SLIDE_MS`
 - The display shows a QR code for the protected PhotoFrame setup hotspot (`PhotoFrame-7CB3`, password `PhotoFrame_2026`). Scan it, open `http://192.168.4.1`, and use the page to enter home Wi-Fi credentials or upload media. Firmware logs confirm that the AP and HTTP server start, but the latest laptop scan did not see the SSID; check the board's external antenna and connector if the hotspot is absent.
 - Current local weather is shown after Wi-Fi connects. The frame sends its public IP to IPWho.is for an approximate location, then requests weather from Open-Meteo; Internet access is required.
-- The portal accepts JPG/JPEG/PNG photos and PCM 16-bit mono/stereo `.wav` music directly to the TF card. Photos are resized and normalized to baseline JPEG in the browser; WAV files are played from `/Music` through the onboard ES8311 codec.
+- The phone portal preserves each uploaded JPG/JPEG/PNG/HEIC/HEIF original under `Photos/Originals/`, then creates a display-sized JPEG (maximum 1280x800) and EXIF summary sidecar under `Photos/`. HEIC/HEIF display conversion depends on the phone browser decoder. PCM 16-bit mono/stereo `.wav` music is uploaded under `/Music` and played through the onboard ES8311 codec.
 - IR, fan, TMP102, cloud, and UPS functionality remain outside the current implementation scope.
 - The scanner accepts case-insensitive `.jpg`, `.jpeg`, and `.png` extensions. The decoder supports baseline JPEG and PNG; progressive JPEG is not supported.
 - PSRAM is enabled for large image-decoding buffers, and FAT long filenames are enabled up to 255 characters.

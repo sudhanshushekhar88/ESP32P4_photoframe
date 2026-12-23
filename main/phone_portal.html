@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101820">
+<title>PhotoFrame</title>
+<style>
+:root{color-scheme:light dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+body{max-width:44rem;margin:0 auto;padding:1rem;line-height:1.45}
+section{padding:1rem;border:1px solid #7b8794;border-radius:1rem;margin:1rem 0}
+button,input{font:inherit;padding:.75rem;width:100%;box-sizing:border-box;margin:.35rem 0}
+button{border:0;border-radius:.65rem;background:#236b9b;color:#fff;font-weight:650}
+small,.muted{opacity:.78}
+.file-row{display:flex;gap:.65rem;align-items:center;margin:.5rem 0}
+.file-row span{flex:1;overflow-wrap:anywhere}
+.file-row button{width:auto;min-width:5rem;background:#8d3540}
+#s,#t{overflow-wrap:anywhere;min-height:1.4em}
+</style>
+</head>
+<body>
+<h1>PhotoFrame</h1>
+<section>
+<h2>Configure Wi-Fi</h2>
+<p>Connect the frame to your home Wi-Fi. The PhotoFrame hotspot stays available for uploads.</p>
+<form method="post" action="/wifi">
+<label>Network name (SSID)<input name="ssid" maxlength="32" required autocomplete="off"></label>
+<label>Password<input name="password" type="password" maxlength="64"></label>
+<button type="submit">Connect Wi-Fi</button>
+</form>
+<p class="muted">Leave password empty for an open network.</p>
+<p id="wifi-status">Checking connection...</p>
+</section>
+<section>
+<h2>Add original photos</h2>
+<p>The selected file is uploaded unchanged into <code>Photos/Originals</code>. The phone browser then creates a display-sized JPEG (maximum 1280 x 800) and a metadata sidecar for the slideshow.</p>
+<p class="muted">Up to 64 MiB per original. JPEG, PNG and HEIC/HEIF originals are accepted. HEIC preview conversion depends on the phone browser's image decoder.</p>
+<input id="f" type="file" accept="image/*" multiple>
+<button type="button" onclick="uploadPhotos()">Upload original photos</button>
+<p id="s" role="status" aria-live="polite"></p>
+</section>
+<section>
+<h2>Add music</h2>
+<p>Choose PCM 16-bit mono/stereo WAV files.</p>
+<input id="m" type="file" accept=".wav,audio/wav" multiple>
+<button type="button" onclick="send('/music-upload','m','t','X-Music-Name')">Upload music</button>
+<p id="t" role="status" aria-live="polite"></p>
+</section>
+<section>
+<h2>TF card files</h2>
+<button type="button" onclick="refreshAll()">Refresh lists</button>
+<h3>Slideshow photos</h3><div id="photos-list"></div>
+<p class="muted">Deleting a slideshow copy also removes its metadata sidecar. The original in <code>Photos/Originals</code> is retained.</p>
+<h3>Music</h3><div id="music-list"></div>
+</section>
+<script>
+'use strict';
+const MAX_UPLOAD = 64 * 1024 * 1024;
+const DISPLAY_W = 1280;
+const DISPLAY_H = 800;
+
+function safeStem(name) {
+  let stem = name.replace(/\.[^.]*$/, '');
+  if (stem.normalize) stem = stem.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  stem = stem.replace(/[^A-Za-z0-9._ -]/g, '_').replace(/[ ]+/g, '_').replace(/^\.+/, '').slice(0, 72);
+  return stem || 'photo';
+}
+function originalUploadName(file) {
+  const match = file.name.match(/\.[^.]+$/);
+  let ext = match ? match[0].toLowerCase() : '';
+  if (!ext) {
+    if (file.type === 'image/png') ext = '.png';
+    else if (file.type === 'image/heic') ext = '.heic';
+    else if (file.type === 'image/heif') ext = '.heif';
+    else ext = '.jpg';
+  }
+  return safeStem(file.name) + ext;
+}
+
+async function postPhoto(blob, name, variant) {
+  const response = await fetch('/upload', {
+    method: 'POST',
+    headers: {
+      'X-Photo-Name': encodeURIComponent(name),
+      'X-Photo-Variant': variant,
+      'Content-Type': blob.type || 'application/octet-stream'
+    },
+    body: blob
+  });
+  if (!response.ok) throw new Error(await response.text());
+  return response.text();
+}
+
+async function decodeForDisplay(file) {
+  if (window.createImageBitmap) {
+    try {
+      const bitmap = await createImageBitmap(file, {
+        resizeWidth: DISPLAY_W,
+        resizeQuality: 'high',
+        imageOrientation: 'from-image'
+      });
+      return { image: bitmap, cleanup: () => bitmap.close && bitmap.close() };
+    } catch (_) {
+      try {
+        const bitmap = await createImageBitmap(file);
+        return { image: bitmap, cleanup: () => bitmap.close && bitmap.close() };
+      } catch (_) { /* use the HTMLImageElement fallback below */ }
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const image = new Image();
+  try {
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error('This browser cannot decode this photo format.'));
+      image.src = url;
+    });
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+  return { image, cleanup: () => URL.revokeObjectURL(url) };
+}
+
+async function makeDisplayJpeg(file) {
+  const decoded = await decodeForDisplay(file);
+  try {
+    const source = decoded.image;
+    const sw = source.width || source.naturalWidth;
+    const sh = source.height || source.naturalHeight;
+    if (!sw || !sh) throw new Error('Photo dimensions could not be read.');
+    const scale = Math.min(DISPLAY_W / sw, DISPLAY_H / sh, 1);
+    const width = Math.max(1, Math.round(sw * scale));
+    const height = Math.max(1, Math.round(sh * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { alpha: false });
+    if (!context) throw new Error('Could not allocate the display-image canvas.');
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, width, height);
+    context.drawImage(source, 0, 0, width, height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.90));
+    if (!blob) throw new Error('The browser could not encode the display JPEG.');
+    return { blob, width, height };
+  } finally {
+    decoded.cleanup();
+  }
+}
+
+async function readJpegExif(file) {
+  const result = { captured: '', location: '', latitude: null, longitude: null, camera: '' };
+  if (!/\.jpe?g$/i.test(file.name)) return result;
+  const bytes = await file.slice(0, Math.min(file.size, 1024 * 1024)).arrayBuffer();
+  const view = new DataView(bytes);
+  if (view.byteLength < 4 || view.getUint16(0, false) !== 0xffd8) return result;
+  const ascii = (offset, count) => {
+    if (offset < 0 || offset + count > view.byteLength) return '';
+    let value = '';
+    for (let i = 0; i < count; i++) value += String.fromCharCode(view.getUint8(offset + i));
+    return value;
+  };
+  const parseTiff = base => {
+    const byteOrder = ascii(base, 2);
+    if (byteOrder !== 'II' && byteOrder !== 'MM') return;
+    const little = byteOrder === 'II';
+    const u16 = offset => offset >= 0 && offset + 2 <= view.byteLength ? view.getUint16(offset, little) : 0;
+    const u32 = offset => offset >= 0 && offset + 4 <= view.byteLength ? view.getUint32(offset, little) : 0;
+    if (u16(base + 2) !== 42) return;
+    const readIfd = offset => {
+      const fields = {};
+      const start = base + offset;
+      if (!offset || start + 2 > view.byteLength) return fields;
+      const count = Math.min(u16(start), 256);
+      for (let i = 0; i < count; i++) {
+        const entry = start + 2 + i * 12;
+        if (entry + 12 > view.byteLength) break;
+        const tag = u16(entry), type = u16(entry + 2), n = u32(entry + 4);
+        const unit = type === 1 || type === 2 || type === 7 ? 1 : type === 3 ? 2 : type === 4 ? 4 : type === 5 ? 8 : 0;
+        if (!unit || !n || n > 128) continue;
+        const data = n * unit <= 4 ? entry + 8 : base + u32(entry + 8);
+        if (data < 0 || data + n * unit > view.byteLength) continue;
+        if (type === 2) fields[tag] = ascii(data, n).replace(/\0+$/, '').trim();
+        else if (type === 3) fields[tag] = n === 1 ? u16(data) : Array.from({length:n}, (_,j)=>u16(data+j*2));
+        else if (type === 4) fields[tag] = n === 1 ? u32(data) : Array.from({length:n}, (_,j)=>u32(data+j*4));
+        else if (type === 5) fields[tag] = Array.from({length:n}, (_,j)=>{
+          const numerator = u32(data+j*8), denominator = u32(data+j*8+4);
+          return denominator ? numerator / denominator : 0;
+        });
+      }
+      return fields;
+    };
+    const ifd0 = readIfd(u32(base + 4));
+    const exif = readIfd(ifd0[0x8769]);
+    const gps = readIfd(ifd0[0x8825]);
+    result.captured = exif[0x9003] || ifd0[0x0132] || '';
+    result.camera = [ifd0[0x010f], ifd0[0x0110]].filter(Boolean).join(' ').trim();
+    const toDecimal = (parts, ref) => {
+      if (!Array.isArray(parts) || parts.length < 3) return null;
+      let value = parts[0] + parts[1] / 60 + parts[2] / 3600;
+      if (ref === 'S' || ref === 'W') value = -value;
+      return Number.isFinite(value) ? value : null;
+    };
+    result.latitude = toDecimal(gps[2], gps[1]);
+    result.longitude = toDecimal(gps[4], gps[3]);
+    if (result.latitude !== null && result.longitude !== null) {
+      result.location = `GPS ${result.latitude.toFixed(5)}, ${result.longitude.toFixed(5)}`;
+    }
+  };
+  let offset = 2;
+  while (offset + 4 <= view.byteLength) {
+    if (view.getUint8(offset) !== 0xff) break;
+    const marker = view.getUint8(offset + 1);
+    offset += 2;
+    if (marker === 0xda || marker === 0xd9) break;
+    if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (offset + 2 > view.byteLength) break;
+    const segmentLength = view.getUint16(offset, false);
+    if (segmentLength < 2 || offset + segmentLength > view.byteLength) break;
+    const data = offset + 2;
+    if (marker === 0xe1 && ascii(data, 6) === 'Exif\0\0') {
+      parseTiff(data + 6);
+      break;
+    }
+    offset += segmentLength;
+  }
+  return result;
+}
+
+async function uploadPhotos() {
+  const files = document.getElementById('f').files;
+  const status = document.getElementById('s');
+  if (!files.length) { status.textContent = 'Choose photos first.'; return; }
+  for (const file of files) {
+    if (file.size <= 0 || file.size > MAX_UPLOAD) {
+      status.textContent = `${file.name}: file must be between 1 byte and 64 MiB.`;
+      return;
+    }
+    const originalName = originalUploadName(file);
+    const stem = safeStem(file.name);
+    const displayName = `${stem}.jpg`;
+    const metadataName = `${stem}.json`;
+    try {
+      status.textContent = `Saving original ${file.name} (${(file.size/1048576).toFixed(1)} MiB)...`;
+      await postPhoto(file, originalName, 'original');
+      let display;
+      try {
+        status.textContent = `Creating 1280 x 800 display copy for ${file.name}...`;
+        display = await makeDisplayJpeg(file);
+      } catch (error) {
+        status.textContent = `Original saved, but no display copy was made for ${file.name}: ${error.message} Try Safari on iPhone or a JPEG/PNG original.`;
+        return;
+      }
+      status.textContent = `Uploading display copy for ${file.name}...`;
+      await postPhoto(display.blob, displayName, 'display');
+      let exif = { captured: '', location: '', latitude: null, longitude: null, camera: '' };
+      try { exif = await readJpegExif(file); } catch (_) { /* original still keeps all embedded metadata */ }
+      const metadata = {
+        filename: displayName,
+        originalName: file.name,
+        date_taken: exif.captured,
+        captured: exif.captured,
+        location: exif.location,
+        latitude: exif.latitude,
+        longitude: exif.longitude,
+        camera: exif.camera,
+        originalBytes: file.size,
+        displayWidth: display.width,
+        displayHeight: display.height,
+        displayBytes: display.blob.size
+      };
+      status.textContent = `Saving EXIF summary for ${file.name}...`;
+      const sidecar = new Blob([JSON.stringify(metadata)], { type: 'application/json' });
+      await postPhoto(sidecar, metadataName, 'metadata');
+      status.textContent = `Uploaded ${file.name}: original preserved, ${display.width} x ${display.height} display copy ready.`;
+    } catch (error) {
+      status.textContent = `Upload failed for ${file.name}: ${error.message}`;
+      return;
+    }
+  }
+  status.textContent = 'All selected photos uploaded. Originals and display copies are saved.';
+  refreshAll();
+}
+
+async function send(path,input,statusId,header) {
+  const files = document.getElementById(input).files;
+  const out = document.getElementById(statusId);
+  if (!files.length) { out.textContent = 'Choose files first.'; return; }
+  for (const file of files) {
+    out.textContent = 'Uploading ' + file.name;
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: { [header]: encodeURIComponent(file.name) },
+      body: file
+    });
+    if (!response.ok) { out.textContent = await response.text(); return; }
+  }
+  out.textContent = 'Upload complete.';
+  refreshAll();
+}
+
+async function refresh(kind) {
+  const box = document.getElementById(kind + '-list');
+  box.textContent = 'Loading...';
+  const response = await fetch('/files/' + kind);
+  if (!response.ok) { box.textContent = await response.text(); return; }
+  const files = await response.json();
+  box.replaceChildren();
+  if (!files.length) { box.textContent = 'No files found.'; return; }
+  for (const file of files) {
+    const row = document.createElement('div');
+    row.className = 'file-row';
+    const label = document.createElement('span');
+    label.textContent = file.name + ' (' + (file.size/1024).toFixed(1) + ' KB)';
+    const button = document.createElement('button');
+    button.type = 'button'; button.textContent = 'Delete';
+    button.onclick = async () => {
+      if (!confirm('Delete ' + file.name + ' from the ' + kind + ' list?')) return;
+      const body = new URLSearchParams({kind, name:file.name});
+      const response = await fetch('/delete', {
+        method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body
+      });
+      if (!response.ok) alert(await response.text());
+      refresh(kind);
+    };
+    row.append(label, button);
+    box.append(row);
+  }
+}
+function refreshAll() { refresh('photos'); refresh('music'); }
+async function wifiStatus() {
+  const response = await fetch('/wifi-status');
+  if (response.ok) document.getElementById('wifi-status').textContent = await response.text();
+  setTimeout(wifiStatus, 3000);
+}
+refreshAll();
+wifiStatus();
+</script>
+</body>
+</html>

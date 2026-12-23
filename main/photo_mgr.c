@@ -48,7 +48,8 @@ static void scan_directory(const char *dir_path, int depth)
         struct stat st;
         if (stat(path, &st) != 0) continue;
         if (S_ISDIR(st.st_mode)) {
-            if (depth > 0 && strcasecmp(entry->d_name, "System Volume Information") != 0 &&
+            if (depth > 0 && strcasecmp(entry->d_name, "Originals") != 0 &&
+                strcasecmp(entry->d_name, "System Volume Information") != 0 &&
                 strcasecmp(entry->d_name, "$RECYCLE.BIN") != 0) {
                 scan_directory(path, depth - 1);
             }
