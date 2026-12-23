@@ -94,6 +94,11 @@ static void opa_anim_cb(void *obj, int32_t value)
     lv_obj_set_style_opa((lv_obj_t *)obj, (lv_opa_t)value, 0);
 }
 
+static void slide_anim_cb(void *obj, int32_t value)
+{
+    lv_obj_set_x((lv_obj_t *)obj, value);
+}
+
 static void bring_overlays_front(void)
 {
     if (s_fan_panel) lv_obj_move_to_index(s_fan_panel, -1);
@@ -436,6 +441,23 @@ void ui_show_photo(const dpf_photo_info_t *photo)
     lv_obj_move_to_index(s_backdrop[target], -1);
     lv_obj_move_to_index(next, -1);
     bring_overlays_front();
+
+    /* Keep the first photo centered and fade it in. Later photos slide in
+     * from the right over the current photo while fading into place. */
+    lv_anim_t slide_in;
+    if (old) {
+        lv_anim_delete(next, slide_anim_cb);
+        lv_obj_set_x(next, lv_obj_get_width(lv_screen_active()));
+        lv_anim_init(&slide_in);
+        lv_anim_set_var(&slide_in, next);
+        lv_anim_set_values(&slide_in, lv_obj_get_width(lv_screen_active()), 0);
+        lv_anim_set_duration(&slide_in, 700);
+        lv_anim_set_path_cb(&slide_in, lv_anim_path_ease_out);
+        lv_anim_set_exec_cb(&slide_in, slide_anim_cb);
+        lv_anim_start(&slide_in);
+    } else {
+        lv_obj_set_x(next, 0);
+    }
 
     lv_anim_t fade_in;
     lv_anim_init(&fade_in);
