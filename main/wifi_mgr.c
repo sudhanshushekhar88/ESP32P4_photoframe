@@ -748,7 +748,6 @@ esp_err_t wifi_mgr_start(void)
     err = start_portal();
     if (err != ESP_OK) return err;
     s_started = true;
-    ui_show_wifi_setup(s_ssid, PORTAL_PASSWORD);
     ESP_LOGI(TAG, "Ready: join %s, password %s, open http://192.168.4.1", s_ssid, PORTAL_PASSWORD);
     if (reconnect_saved) {
         snprintf(s_wifi_status_text, sizeof(s_wifi_status_text), "Connecting to saved network %s...", s_saved_ssid);
@@ -769,11 +768,11 @@ void wifi_mgr_show_setup(void)
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Wi-Fi setup failed: %s", esp_err_to_name(err));
             ui_set_wifi_status("Wi-Fi setup unavailable; restart and retry");
+            return;
         }
-    } else {
-        ui_show_wifi_setup(s_ssid, PORTAL_PASSWORD);
-        /* A reopened panel must reflect the saved profile/connection state,
-         * not the panel constructor's initial waiting-for-credentials text. */
-        ui_set_wifi_status(s_wifi_status_text);
     }
+    ui_show_wifi_setup(s_ssid, PORTAL_PASSWORD);
+    /* A reopened panel must reflect the saved profile/connection state,
+     * not the panel constructor's initial waiting-for-credentials text. */
+    ui_set_wifi_status(s_wifi_status_text);
 }
