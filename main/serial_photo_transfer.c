@@ -1,7 +1,6 @@
 #include "serial_photo_transfer.h"
 #include "storage_mgr.h"
 #include "dpf_config.h"
-#include "control.h"
 #include "music_mgr.h"
 #include "photo_mgr.h"
 #include "driver/uart.h"
@@ -155,10 +154,10 @@ static bool receive_one_file(const char *root)
      * photo before the UART receiver can accept the next track header. */
     if (audio) {
         music_mgr_media_added();
-    } else {
-        /* A JSON sidecar may follow its image and updates visible metadata. */
+    } else if (!dot || strcasecmp(dot, ".json")) {
+        /* Keep the UART receiver ready for the next file. The slideshow task
+         * will display newly indexed photos on its next scheduled advance. */
         (void)photo_mgr_scan();
-        control_storage_changed();
     }
     return true;
 }
