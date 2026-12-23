@@ -216,7 +216,9 @@ void ui_init(void)
         lv_obj_align(s_image[i], LV_ALIGN_CENTER, 0, 0);
         lv_image_set_inner_align(s_image[i], LV_IMAGE_ALIGN_COVER);
         lv_obj_set_style_bg_color(s_image[i], lv_color_black(), 0);
-        lv_obj_set_style_bg_opa(s_image[i], LV_OPA_COVER, 0);
+        /* The sharp image must not paint a black full-screen rectangle over
+         * the separate cover image used to fill portrait side bands. */
+        lv_obj_set_style_bg_opa(s_image[i], LV_OPA_TRANSP, 0);
         lv_obj_set_style_opa(s_image[i], i == 0 ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     }
 
@@ -498,11 +500,14 @@ void ui_show_photo(const dpf_photo_info_t *photo)
     bool portrait = lv_image_decoder_get_info(s_image_path[target], &image_info) == LV_RESULT_OK &&
                     image_info.h > image_info.w;
     lv_image_set_src(s_backdrop[target], s_image_path[target]);
-    /* Keep the cover image fully visible behind a portrait. A full-screen
-     * software blur made touch and panel updates sluggish on the P4. */
+    /* The portrait stays sharp on top; its cover copy gets a modest software
+     * blur so the side bands are visibly soft without the heavy backdrop
+     * filter that was slowing touch and panel updates. */
     lv_obj_set_style_image_recolor(s_backdrop[target], lv_color_hex(0x26313B), 0);
     lv_obj_set_style_image_recolor_opa(s_backdrop[target], portrait ? LV_OPA_30 : LV_OPA_TRANSP, 0);
     lv_obj_set_style_opa(s_backdrop[target], portrait ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_blur_quality(s_backdrop[target], LV_BLUR_QUALITY_SPEED, LV_PART_MAIN);
+    lv_obj_set_style_blur_radius(s_backdrop[target], portrait ? 8 : 0, LV_PART_MAIN);
     lv_obj_set_style_blur_backdrop(next, false, LV_PART_MAIN);
     lv_obj_set_style_blur_radius(next, 0, LV_PART_MAIN);
     lv_image_set_inner_align(next, portrait ? LV_IMAGE_ALIGN_CONTAIN : LV_IMAGE_ALIGN_COVER);

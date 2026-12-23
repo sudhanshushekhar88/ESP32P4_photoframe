@@ -229,9 +229,17 @@ static void music_task(void *arg)
             .channel_mask = channels == 1 ? 1 : 3,
             .sample_rate = sample_rate,
         };
-        if (esp_codec_dev_set_out_vol(s_codec, 100.0) != 0 ||
-            esp_codec_dev_open(s_codec, &format) != 0) {
-            ESP_LOGW(TAG, "Could not open speaker for %s", track);
+        int codec_err = esp_codec_dev_open(s_codec, &format);
+        if (codec_err != ESP_CODEC_DEV_OK) {
+            ESP_LOGE(TAG, "Could not open speaker for %s: %d", track, codec_err);
+            fclose(file);
+            vTaskDelay(pdMS_TO_TICKS(5000));
+            continue;
+        }
+        codec_err = esp_codec_dev_set_out_vol(s_codec, 100);
+        if (codec_err != ESP_CODEC_DEV_OK) {
+            ESP_LOGE(TAG, "Could not set speaker volume for %s: %d", track, codec_err);
+            esp_codec_dev_close(s_codec);
             fclose(file);
             vTaskDelay(pdMS_TO_TICKS(5000));
             continue;
