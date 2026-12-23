@@ -772,5 +772,8 @@ void wifi_mgr_show_setup(void)
         }
     } else {
         ui_show_wifi_setup(s_ssid, PORTAL_PASSWORD);
+        /* A reopened panel must reflect the saved profile/connection state,
+         * not the panel constructor's initial waiting-for-credentials text. */
+        ui_set_wifi_status(s_wifi_status_text);
     }
 }
