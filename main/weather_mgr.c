@@ -8,6 +8,7 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "esp_netif.h"
 #include "esp_netif_sntp.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -354,7 +355,14 @@ esp_err_t weather_mgr_start(void)
 
     wifi_ap_record_t connected_ap;
     if (esp_wifi_sta_get_ap_info(&connected_ap) == ESP_OK) {
-        xEventGroupSetBits(s_network_events, WEATHER_STA_CONNECTED);
+        esp_netif_ip_info_t ip_info = {0};
+        if (esp_netif_get_ip_info(esp_netif_get_handle_from_ifkey("WIFI_STA_DEF"),
+                                  &ip_info) == ESP_OK && ip_info.ip.addr != 0) {
+            ESP_LOGI(TAG, "Station already has IP; starting weather updates");
+            xEventGroupSetBits(s_network_events, WEATHER_STA_CONNECTED);
+        } else {
+            ESP_LOGI(TAG, "Station is associated; waiting for router IP before weather requests");
+        }
     }
     return ESP_OK;
 }

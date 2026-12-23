@@ -17,6 +17,8 @@
 #include "nvs.h"
 #include "ui.h"
 #include "storage_mgr.h"
+#include "control.h"
+#include "music_mgr.h"
 #include "dpf_config.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -410,6 +412,8 @@ static esp_err_t save_upload(httpd_req_t *req, bool music)
         return ESP_FAIL;
     }
     ESP_LOGI(TAG, "Saved %s (%u bytes)", path, (unsigned)req->content_len);
+    if (music) music_mgr_media_added();
+    else control_storage_changed();
     return httpd_resp_sendstr(req, "Saved");
 }
 
@@ -549,6 +553,8 @@ static esp_err_t delete_file(httpd_req_t *req)
         return ESP_FAIL;
     }
     ESP_LOGI(TAG, "Deleted TF media file %s", path);
+    if (music) music_mgr_media_added();
+    else control_storage_changed();
     httpd_resp_set_type(req, "text/plain; charset=utf-8");
     return httpd_resp_sendstr(req, "Deleted");
 }
