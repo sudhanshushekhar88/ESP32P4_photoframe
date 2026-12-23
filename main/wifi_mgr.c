@@ -187,6 +187,16 @@ static void log_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *d
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
         esp_netif_action_connected(s_sta_netif, base, id, data);
         ESP_LOGI(TAG, "Station associated with configured Wi-Fi");
+        esp_netif_dhcp_status_t dhcp_status = ESP_NETIF_DHCP_STOPPED;
+        esp_err_t dhcp_err = esp_netif_dhcpc_get_status(s_sta_netif, &dhcp_status);
+        if (dhcp_err == ESP_OK && dhcp_status == ESP_NETIF_DHCP_STOPPED) {
+            dhcp_err = esp_netif_dhcpc_start(s_sta_netif);
+            ESP_LOGI(TAG, "Started station DHCP client: %s", esp_err_to_name(dhcp_err));
+        } else {
+            ESP_LOGI(TAG, "Station DHCP client state: %s",
+                     dhcp_err == ESP_OK && dhcp_status == ESP_NETIF_DHCP_STARTED
+                         ? "started" : esp_err_to_name(dhcp_err));
+        }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *ev = data;
         esp_netif_action_disconnected(s_sta_netif, base, id, data);
@@ -317,11 +327,19 @@ static esp_err_t portal_page(httpd_req_t *req)
         "<input id=m type=file accept='.wav' multiple><button onclick=send('/music-upload','m','t','X-Music-Name')>"
         "Upload music</button><p id=t></p></section><section><h2>TF card files</h2>"
         "<button onclick=refreshAll()>Refresh lists</button><h3>Photos</h3><div id=photos-list></div>"
-        "<h3>Music</h3><div id=music-list></div></section><script>async function send(path,input,status,header){"
+        "<h3>Music</h3><div id=music-list></div></section><script>"
+        "async function photoData(f){let u=URL.createObjectURL(f),i=new Image();i.src=u;"
+        "try{await i.decode()}finally{URL.revokeObjectURL(u)}let z=Math.min(1,1280/i.naturalWidth,800/i.naturalHeight),"
+        "c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.naturalWidth*z));"
+        "c.height=Math.max(1,Math.round(i.naturalHeight*z));c.getContext('2d').drawImage(i,0,0,c.width,c.height);"
+        "let b=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.9));if(!b)throw Error('Photo conversion failed');"
+        "let n=f.name.replace(/\\.[^.]+$/i,'.jpg');return [n,new File([b],n,{type:'image/jpeg'})]}"
+        "async function send(path,input,status,header){"
         "let files=document.getElementById(input).files,out=document.getElementById(status);"
         "if(!files.length){out.textContent='Choose files first.';return}for(let f of files){"
-        "out.textContent='Uploading '+f.name;let r=await fetch(path,{method:'POST',"
-        "headers:{[header]:encodeURIComponent(f.name)},body:f});if(!r.ok){out.textContent=await r.text();return}}"
+        "let name=f.name,data=f;if(path==='/upload'){try{[name,data]=await photoData(f)}catch(e){out.textContent=e.message;return}}"
+        "out.textContent='Uploading '+name;let r=await fetch(path,{method:'POST',"
+        "headers:{[header]:encodeURIComponent(name)},body:data});if(!r.ok){out.textContent=await r.text();return}}"
         "out.textContent='Upload complete.';refreshAll()}"
         "async function refresh(kind){let box=document.getElementById(kind+'-list');"
         "box.textContent='Loading...';let r=await fetch('/files/'+kind);if(!r.ok){box.textContent=await r.text();return}"
