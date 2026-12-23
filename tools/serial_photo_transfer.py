@@ -78,7 +78,7 @@ def main():
             for i,p in enumerate(files,1):
                 print(f"[{i}/{len(files)}] {p.name} ({p.stat().st_size:,} bytes)")
                 send(port,p)
-                time.sleep(.2)  # let the device receiver resume its header scan
+                time.sleep(2.0)  # let the device finish photo rescan/render before the next header
     except Exception as e:
         print("TRANSFER FAILED:",e,file=sys.stderr); return 1
     print("All files sent and CRC-verified."); return 0
