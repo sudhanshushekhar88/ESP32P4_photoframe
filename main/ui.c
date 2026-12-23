@@ -177,6 +177,7 @@ void ui_init(void)
     lv_label_set_text(s_fan_label, "FAN  --");
     style_label(s_fan_label, 0xE5EDF5, 16);
     lv_obj_align(s_fan_label, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_add_flag(s_fan_panel, LV_OBJ_FLAG_HIDDEN);
 
     s_meta_panel = lv_obj_create(screen);
     style_panel(s_meta_panel);
@@ -393,7 +394,9 @@ void ui_set_wifi_status(const char *status)
         lv_label_set_text(s_wifi_setup_status, status);
     } else if (s_wifi_status_label && s_wifi_status_panel) {
         lv_label_set_text(s_wifi_status_label, status);
-        lv_obj_clear_flag(s_wifi_status_panel, LV_OBJ_FLAG_HIDDEN);
+        /* Keep the Wi-Fi saved/status toast hidden while retaining its UI
+         * code for future use. */
+        lv_obj_add_flag(s_wifi_status_panel, LV_OBJ_FLAG_HIDDEN);
         bring_overlays_front();
     }
     bsp_display_unlock();

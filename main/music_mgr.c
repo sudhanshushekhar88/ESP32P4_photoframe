@@ -320,6 +320,25 @@ void music_mgr_toggle(void)
     ui_set_playback_state(false, true);
 }
 
+void music_mgr_play(void)
+{
+    if (!s_tracks_mutex || track_count_snapshot() == 0) return;
+    s_music_enabled = true;
+    ui_set_music_available(true);
+    ui_set_music_enabled(true);
+    ui_set_playback_state(false, true);
+}
+
+void music_mgr_rescan(void)
+{
+    scan_tracks();
+    int track_count = track_count_snapshot();
+    if (track_count == 0) s_music_enabled = false;
+    ui_set_music_available(track_count > 0);
+    ui_set_music_enabled(s_music_enabled && track_count > 0);
+    ESP_LOGI(TAG, "Rescanned music folder: %d WAV track(s)", track_count);
+}
+
 void music_mgr_media_added(void)
 {
     scan_tracks();
