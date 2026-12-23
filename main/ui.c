@@ -17,7 +17,6 @@ static lv_obj_t *s_image[2];
 static lv_obj_t *s_backdrop[2];
 static char s_image_path[2][DPF_MAX_PATH + 4];
 static int s_current_image = -1;
-static lv_obj_t *s_weather_panel, *s_weather_icon, *s_city_label, *s_temp_label, *s_weather_label;
 static lv_obj_t *s_meta_panel, *s_photo_name, *s_photo_location, *s_photo_date, *s_status_label;
 static lv_obj_t *s_power_button;
 static lv_obj_t *s_music_button, *s_music_button_label, *s_wifi_button;
@@ -90,62 +89,6 @@ static void style_label(lv_obj_t *label, uint32_t color, int font_size)
     lv_obj_set_style_text_opa(label, LV_OPA_COVER, 0);
 }
 
-static lv_obj_t *shape(lv_obj_t *parent, int x, int y, int w, int h,
-                       uint32_t color, int radius)
-{
-    lv_obj_t *obj = lv_obj_create(parent);
-    lv_obj_remove_style_all(obj);
-    lv_obj_set_size(obj, w, h);
-    lv_obj_set_pos(obj, x, y);
-    lv_obj_set_style_bg_color(obj, lv_color_hex(color), 0);
-    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(obj, radius, 0);
-    lv_obj_set_style_border_width(obj, 0, 0);
-    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
-    return obj;
-}
-
-static void weather_icon_draw(int code)
-{
-    if (!s_weather_icon) return;
-    lv_obj_clean(s_weather_icon);
-    if (code < 0) return;
-    bool sunny = (code <= 1);
-    bool partly = (code == 2);
-    bool fog = (code == 45 || code == 48);
-    bool rain = (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95;
-    bool snow = (code >= 71 && code <= 77) || (code >= 85 && code <= 86);
-
-    if (sunny || partly) {
-        shape(s_weather_icon, 16, 8, 20, 20, 0xFFC85A, 10);
-        shape(s_weather_icon, 23, 0, 6, 6, 0xFFC85A, 3);
-        shape(s_weather_icon, 23, 30, 6, 6, 0xFFC85A, 3);
-        shape(s_weather_icon, 7, 15, 6, 6, 0xFFC85A, 3);
-        shape(s_weather_icon, 39, 15, 6, 6, 0xFFC85A, 3);
-    }
-    if (!sunny || partly) {
-        uint32_t cloud = 0xE5EDF5;
-        shape(s_weather_icon, 7, 24, 42, 13, cloud, 7);
-        shape(s_weather_icon, 12, 16, 20, 20, cloud, 10);
-        shape(s_weather_icon, 25, 12, 22, 24, cloud, 11);
-    }
-    if (rain) {
-        shape(s_weather_icon, 15, 34, 3, 9, 0x60B8FF, 2);
-        shape(s_weather_icon, 27, 34, 3, 9, 0x60B8FF, 2);
-        shape(s_weather_icon, 39, 34, 3, 9, 0x60B8FF, 2);
-    }
-    if (snow) {
-        shape(s_weather_icon, 15, 35, 5, 5, 0xB8E7FF, 3);
-        shape(s_weather_icon, 29, 35, 5, 5, 0xB8E7FF, 3);
-        shape(s_weather_icon, 40, 35, 5, 5, 0xB8E7FF, 3);
-    }
-    if (fog) {
-        shape(s_weather_icon, 5, 16, 43, 3, 0xC3CCD5, 2);
-        shape(s_weather_icon, 10, 25, 38, 3, 0xC3CCD5, 2);
-        shape(s_weather_icon, 2, 34, 39, 3, 0xC3CCD5, 2);
-    }
-}
-
 static void opa_anim_cb(void *obj, int32_t value)
 {
     lv_obj_set_style_opa((lv_obj_t *)obj, (lv_opa_t)value, 0);
@@ -154,7 +97,6 @@ static void opa_anim_cb(void *obj, int32_t value)
 static void bring_overlays_front(void)
 {
     if (s_fan_panel) lv_obj_move_to_index(s_fan_panel, -1);
-    if (s_weather_panel) lv_obj_move_to_index(s_weather_panel, -1);
     if (s_meta_panel) lv_obj_move_to_index(s_meta_panel, -1);
     if (s_wifi_status_panel) lv_obj_move_to_index(s_wifi_status_panel, -1);
     if (s_wifi_setup_panel) lv_obj_move_to_index(s_wifi_setup_panel, -1);
@@ -230,30 +172,6 @@ void ui_init(void)
     lv_label_set_text(s_fan_label, "FAN  --");
     style_label(s_fan_label, 0xE5EDF5, 16);
     lv_obj_align(s_fan_label, LV_ALIGN_CENTER, 0, 0);
-
-    s_weather_panel = lv_obj_create(screen);
-    style_panel(s_weather_panel);
-    lv_obj_set_size(s_weather_panel, 300, 100);
-    lv_obj_align(s_weather_panel, LV_ALIGN_TOP_RIGHT, -18, 18);
-    s_weather_icon = lv_obj_create(s_weather_panel);
-    lv_obj_remove_style_all(s_weather_icon);
-    lv_obj_set_size(s_weather_icon, 54, 48);
-    lv_obj_align(s_weather_icon, LV_ALIGN_LEFT_MID, 0, 0);
-    s_city_label = lv_label_create(s_weather_panel);
-    style_label(s_city_label, 0xF7FAFC, 18);
-    lv_obj_set_width(s_city_label, 210);
-    lv_label_set_long_mode(s_city_label, LV_LABEL_LONG_MODE_DOTS);
-    lv_label_set_text(s_city_label, "Local weather");
-    lv_obj_align(s_city_label, LV_ALIGN_TOP_LEFT, 68, 0);
-    s_temp_label = lv_label_create(s_weather_panel);
-    style_label(s_temp_label, 0xFFFFFF, 26);
-    lv_label_set_text(s_temp_label, "--°C");
-    lv_obj_align(s_temp_label, LV_ALIGN_TOP_LEFT, 68, 25);
-    s_weather_label = lv_label_create(s_weather_panel);
-    style_label(s_weather_label, 0xB8C4D0, 14);
-    lv_label_set_text(s_weather_label, "Waiting for Wi-Fi");
-    lv_obj_align(s_weather_label, LV_ALIGN_TOP_LEFT, 68, 62);
-    weather_icon_draw(-1);
 
     s_meta_panel = lv_obj_create(screen);
     style_panel(s_meta_panel);
@@ -575,18 +493,12 @@ void ui_show_message(const char *message)
 void ui_set_weather(const char *city, const char *region, float temperature_c,
                     int weather_code, const char *description, bool valid)
 {
-    bsp_display_lock(portMAX_DELAY);
-    char place[128];
-    const char *city_name = city && city[0] ? city : "Local weather";
-    if (region && region[0]) snprintf(place, sizeof(place), "%s, %s", city_name, region);
-    else strlcpy(place, city_name, sizeof(place));
-    lv_label_set_text(s_city_label, place);
-    if (valid) lv_label_set_text_fmt(s_temp_label, "%.1f°C", temperature_c);
-    else lv_label_set_text(s_temp_label, "--°C");
-    lv_label_set_text(s_weather_label, description ? description : "Weather unavailable");
-    weather_icon_draw(weather_code);
-    bring_overlays_front();
-    bsp_display_unlock();
+    (void)city;
+    (void)region;
+    (void)temperature_c;
+    (void)weather_code;
+    (void)description;
+    (void)valid;
 }
 
 void ui_set_playback_state(bool playing, bool slideshow_running)
